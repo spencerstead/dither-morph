@@ -1,0 +1,1027 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dither Morph Lab</title>
+  <meta name="description" content="A WebGL 2 image dithering and scroll-driven particle morphing experiment." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f3ef;
+      --panel: rgba(255, 255, 255, 0.88);
+      --ink: #111111;
+      --muted: #747474;
+      --line: rgba(17, 17, 17, 0.13);
+      --shadow: 0 18px 55px rgba(0, 0, 0, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    #glCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    .topbar {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      right: 18px;
+      z-index: 10;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .brand, .status {
+      pointer-events: auto;
+      background: var(--panel);
+      backdrop-filter: blur(18px) saturate(130%);
+      -webkit-backdrop-filter: blur(18px) saturate(130%);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+      border-radius: 16px;
+    }
+
+    .brand {
+      padding: 13px 15px 12px;
+      min-width: 210px;
+    }
+
+    .brand strong {
+      display: block;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .brand span, .status {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .status { padding: 10px 12px; }
+
+    .panel {
+      position: fixed;
+      z-index: 11;
+      left: 18px;
+      bottom: 18px;
+      width: min(366px, calc(100vw - 36px));
+      max-height: calc(100vh - 120px);
+      overflow: auto;
+      padding: 14px;
+      border-radius: 18px;
+      background: var(--panel);
+      backdrop-filter: blur(20px) saturate(135%);
+      -webkit-backdrop-filter: blur(20px) saturate(135%);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+    }
+
+    .upload-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+
+    button, .file-label, select, input[type="color"] {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.72);
+      color: inherit;
+      border-radius: 10px;
+      font: inherit;
+    }
+
+    button, .file-label {
+      min-height: 38px;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      font-weight: 650;
+      font-size: 12px;
+    }
+
+    button:hover, .file-label:hover { background: #fff; }
+    input[type="file"] { display: none; }
+
+    .controls {
+      margin-top: 12px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .control {
+      display: grid;
+      grid-template-columns: 110px 1fr 38px;
+      gap: 10px;
+      align-items: center;
+      font-size: 12px;
+    }
+
+    .control label { color: #333; }
+    .control output { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #111;
+    }
+
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .field {
+      display: grid;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    select { height: 36px; padding: 0 9px; color: #222; }
+
+    .color-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    input[type="color"] { width: 100%; height: 36px; padding: 4px; cursor: pointer; }
+
+    .toggle {
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(255,255,255,0.54);
+      color: #333;
+      font-size: 12px;
+    }
+
+    .toggle input { accent-color: #111; }
+
+    .thumbs-wrap {
+      position: fixed;
+      z-index: 10;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      pointer-events: none;
+      width: min(62vw, 760px);
+    }
+
+    .thumbs {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      overflow-x: auto;
+      padding: 8px;
+      border-radius: 16px;
+      background: rgba(255,255,255,0.62);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+    }
+
+    .thumb {
+      flex: 0 0 62px;
+      height: 44px;
+      border-radius: 9px;
+      overflow: hidden;
+      border: 1px solid transparent;
+      padding: 0;
+      opacity: 0.55;
+      transition: opacity .18s ease, transform .18s ease, border-color .18s ease;
+      background: #eee;
+    }
+
+    .thumb:hover { opacity: .85; transform: translateY(-2px); }
+    .thumb.active { opacity: 1; border-color: rgba(0,0,0,.65); transform: translateY(-2px); }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .drop-hint {
+      position: fixed;
+      inset: 26px;
+      z-index: 20;
+      display: none;
+      place-items: center;
+      border: 2px dashed rgba(0,0,0,.28);
+      border-radius: 24px;
+      background: rgba(255,255,255,.74);
+      backdrop-filter: blur(12px);
+      font-weight: 750;
+      letter-spacing: .03em;
+    }
+
+    body.dragging .drop-hint { display: grid; }
+
+    .error {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      place-items: center;
+      padding: 30px;
+      background: #f4f3ef;
+      text-align: center;
+    }
+
+    .error.show { display: grid; }
+
+    @media (max-width: 760px) {
+      .status { display: none; }
+      .thumbs-wrap { width: calc(100vw - 36px); bottom: 18px; }
+      .thumbs { justify-content: flex-start; }
+      .panel { bottom: 80px; }
+      .brand span { display: none; }
+      .brand { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas"></canvas>
+
+  <div class="topbar">
+    <div class="brand">
+      <strong>Dither Morph Lab</strong>
+      <span>Scroll to morph · hover to compress the field</span>
+    </div>
+    <div class="status" id="status">Preparing demo…</div>
+  </div>
+
+  <aside class="panel">
+    <div class="upload-row">
+      <label class="file-label" for="fileInput">＋ Add images</label>
+      <input id="fileInput" type="file" accept="image/*" multiple />
+      <button id="exportBtn" type="button">Export PNG</button>
+    </div>
+
+    <div class="controls">
+      <div class="control">
+        <label for="density">Density</label>
+        <input id="density" type="range" min="55" max="220" value="125" step="1" />
+        <output id="densityOut">125</output>
+      </div>
+      <div class="control">
+        <label for="pointSize">Point size</label>
+        <input id="pointSize" type="range" min="0.7" max="8" value="2.2" step="0.1" />
+        <output id="pointSizeOut">2.2</output>
+      </div>
+      <div class="control">
+        <label for="radius">Mouse radius</label>
+        <input id="radius" type="range" min="0.04" max="0.9" value="0.34" step="0.01" />
+        <output id="radiusOut">0.34</output>
+      </div>
+      <div class="control">
+        <label for="pull">Compression</label>
+        <input id="pull" type="range" min="0" max="0.92" value="0.62" step="0.01" />
+        <output id="pullOut">0.62</output>
+      </div>
+      <div class="control">
+        <label for="contrast">Image contrast</label>
+        <input id="contrast" type="range" min="0.45" max="2.6" value="1.25" step="0.05" />
+        <output id="contrastOut">1.25</output>
+      </div>
+
+      <div class="split">
+        <label class="field">Point style
+          <select id="shape">
+            <option value="square">Squares</option>
+            <option value="circle">Circles</option>
+          </select>
+        </label>
+        <label class="field">Color mode
+          <select id="colorMode">
+            <option value="mono">Monochrome</option>
+            <option value="source">Source color</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="color-row">
+        <label class="field">Background
+          <input id="bgColor" type="color" value="#f4f3ef" />
+        </label>
+        <label class="field">Point color
+          <input id="inkColor" type="color" value="#111111" />
+        </label>
+      </div>
+
+      <div class="split">
+        <label class="toggle"><input id="invert" type="checkbox" /> Invert image</label>
+        <button id="demoBtn" type="button">Reload demo</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="thumbs-wrap"><div class="thumbs" id="thumbs"></div></div>
+  <div class="drop-hint">Drop several images anywhere</div>
+  <div class="error" id="error"><div><h2>WebGL 2 is required</h2><p>This prototype needs a modern browser with WebGL 2 enabled.</p></div></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('glCanvas');
+  const gl = canvas.getContext('webgl2', {
+    antialias: true,
+    alpha: false,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance'
+  });
+
+  if (!gl) {
+    document.getElementById('error').classList.add('show');
+    return;
+  }
+
+  const ui = {
+    fileInput: document.getElementById('fileInput'),
+    exportBtn: document.getElementById('exportBtn'),
+    demoBtn: document.getElementById('demoBtn'),
+    density: document.getElementById('density'),
+    pointSize: document.getElementById('pointSize'),
+    radius: document.getElementById('radius'),
+    pull: document.getElementById('pull'),
+    contrast: document.getElementById('contrast'),
+    shape: document.getElementById('shape'),
+    colorMode: document.getElementById('colorMode'),
+    bgColor: document.getElementById('bgColor'),
+    inkColor: document.getElementById('inkColor'),
+    invert: document.getElementById('invert'),
+    thumbs: document.getElementById('thumbs'),
+    status: document.getElementById('status')
+  };
+
+  const vertexSource = `#version 300 es
+    precision highp float;
+
+    in vec2 aPosition0;
+    in vec2 aPosition1;
+    in vec3 aColor0;
+    in vec3 aColor1;
+    in float aAlpha0;
+    in float aAlpha1;
+
+    uniform float uMorph;
+    uniform vec2 uMouse;
+    uniform float uMouseActive;
+    uniform float uRadius;
+    uniform float uPull;
+    uniform float uAspect;
+    uniform float uPointSize;
+    uniform float uDpr;
+    uniform float uTime;
+
+    out vec3 vColor;
+    out float vAlpha;
+
+    void main() {
+      vec2 p = mix(aPosition0, aPosition1, uMorph);
+      vec2 delta = p - uMouse;
+      float correctedDistance = length(vec2(delta.x * uAspect, delta.y));
+      float influence = (1.0 - smoothstep(0.0, uRadius, correctedDistance)) * uMouseActive;
+
+      // Compress space around the cursor instead of simply enlarging points.
+      float compression = 1.0 - influence * uPull;
+      p = uMouse + delta * compression;
+
+      // A tiny breathing motion keeps the field from feeling mechanically static.
+      float micro = sin((p.x * 41.0 + p.y * 29.0) + uTime * 0.65) * 0.00065;
+      p += normalize(delta + vec2(0.0001)) * micro * (1.0 - influence);
+
+      gl_Position = vec4(p, 0.0, 1.0);
+      gl_PointSize = max(1.0, uPointSize * uDpr * (1.0 + influence * 0.18));
+
+      vColor = mix(aColor0, aColor1, uMorph);
+      vAlpha = mix(aAlpha0, aAlpha1, uMorph);
+    }
+  `;
+
+  const fragmentSource = `#version 300 es
+    precision highp float;
+
+    in vec3 vColor;
+    in float vAlpha;
+
+    uniform int uShape;
+    out vec4 outColor;
+
+    void main() {
+      float alpha = vAlpha;
+      if (uShape == 1) {
+        vec2 centered = gl_PointCoord - 0.5;
+        float d = length(centered);
+        float edge = 1.0 - smoothstep(0.42, 0.5, d);
+        alpha *= edge;
+        if (alpha < 0.01) discard;
+      }
+      outColor = vec4(vColor, alpha);
+    }
+  `;
+
+  function compile(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(shader) || 'Shader compilation failed');
+    }
+    return shader;
+  }
+
+  function createProgram(vsSource, fsSource) {
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, vsSource));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fsSource));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) || 'Program link failed');
+    }
+    return program;
+  }
+
+  const program = createProgram(vertexSource, fragmentSource);
+  gl.useProgram(program);
+
+  const attributes = {
+    position0: gl.getAttribLocation(program, 'aPosition0'),
+    position1: gl.getAttribLocation(program, 'aPosition1'),
+    color0: gl.getAttribLocation(program, 'aColor0'),
+    color1: gl.getAttribLocation(program, 'aColor1'),
+    alpha0: gl.getAttribLocation(program, 'aAlpha0'),
+    alpha1: gl.getAttribLocation(program, 'aAlpha1')
+  };
+
+  const uniforms = Object.fromEntries([
+    'uMorph', 'uMouse', 'uMouseActive', 'uRadius', 'uPull', 'uAspect',
+    'uPointSize', 'uDpr', 'uTime', 'uShape'
+  ].map(name => [name, gl.getUniformLocation(program, name)]));
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+
+  const gpuBuffers = {};
+  function setupAttribute(key, location, size) {
+    const buffer = gl.createBuffer();
+    gpuBuffers[key] = buffer;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+  }
+
+  setupAttribute('position0', attributes.position0, 2);
+  setupAttribute('position1', attributes.position1, 2);
+  setupAttribute('color0', attributes.color0, 3);
+  setupAttribute('color1', attributes.color1, 3);
+  setupAttribute('alpha0', attributes.alpha0, 1);
+  setupAttribute('alpha1', attributes.alpha1, 1);
+
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.disable(gl.DEPTH_TEST);
+
+  const state = {
+    images: [],
+    dataSets: [],
+    isDemo: true,
+    rows: Number(ui.density.value),
+    cols: 0,
+    particleCount: 0,
+    current: 0,
+    target: 0,
+    activePair: '-1:-1',
+    mouse: { x: 0, y: 0, tx: 0, ty: 0, active: 0, targetActive: 0 },
+    rebuildTimer: 0,
+    resizeTimer: 0,
+    wheelSnapTimer: 0,
+    touchY: null,
+    startTime: performance.now()
+  };
+
+  const sampleCanvas = document.createElement('canvas');
+  const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+
+  const bayer8 = [
+    0,48,12,60,3,51,15,63,
+    32,16,44,28,35,19,47,31,
+    8,56,4,52,11,59,7,55,
+    40,24,36,20,43,27,39,23,
+    2,50,14,62,1,49,13,61,
+    34,18,46,30,33,17,45,29,
+    10,58,6,54,9,57,5,53,
+    42,26,38,22,41,25,37,21
+  ];
+
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const hash = n => {
+    const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453123;
+    return x - Math.floor(x);
+  };
+
+  function hexToRgb(hex) {
+    const clean = hex.replace('#', '');
+    const value = parseInt(clean, 16);
+    return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
+  }
+
+  function part1By1(n) {
+    n &= 0x0000ffff;
+    n = (n | (n << 8)) & 0x00FF00FF;
+    n = (n | (n << 4)) & 0x0F0F0F0F;
+    n = (n | (n << 2)) & 0x33333333;
+    n = (n | (n << 1)) & 0x55555555;
+    return n;
+  }
+
+  function morton(x, y) {
+    return (part1By1(y) << 1) | part1By1(x);
+  }
+
+  function fitContain(sourceW, sourceH, destW, destH, padding = 0.08) {
+    const maxW = destW * (1 - padding * 2);
+    const maxH = destH * (1 - padding * 2);
+    const scale = Math.min(maxW / sourceW, maxH / sourceH);
+    const w = sourceW * scale;
+    const h = sourceH * scale;
+    return { x: (destW - w) / 2, y: (destH - h) / 2, w, h };
+  }
+
+  function makeDemoCanvas(kind, label) {
+    const c = document.createElement('canvas');
+    c.width = 1200;
+    c.height = 800;
+    const x = c.getContext('2d');
+    x.fillStyle = '#f7f5ef';
+    x.fillRect(0, 0, c.width, c.height);
+    x.strokeStyle = '#111';
+    x.fillStyle = '#111';
+    x.lineWidth = 36;
+    x.lineCap = 'round';
+    x.lineJoin = 'round';
+
+    if (kind === 0) {
+      x.beginPath();
+      x.arc(600, 390, 250, 0, Math.PI * 2);
+      x.stroke();
+      x.beginPath();
+      x.moveTo(430, 390);
+      x.quadraticCurveTo(600, 180, 770, 390);
+      x.quadraticCurveTo(600, 600, 430, 390);
+      x.stroke();
+      x.beginPath();
+      x.arc(600, 390, 52, 0, Math.PI * 2);
+      x.fill();
+    } else if (kind === 1) {
+      x.save();
+      x.translate(600, 390);
+      for (let i = 0; i < 6; i++) {
+        x.rotate(Math.PI / 3);
+        x.strokeRect(-80, -280, 160, 220);
+      }
+      x.restore();
+      x.beginPath();
+      x.arc(600, 390, 110, 0, Math.PI * 2);
+      x.stroke();
+    } else {
+      x.beginPath();
+      x.moveTo(310, 525);
+      x.lineTo(600, 195);
+      x.lineTo(890, 525);
+      x.closePath();
+      x.stroke();
+      x.beginPath();
+      x.moveTo(410, 525);
+      x.lineTo(790, 525);
+      x.stroke();
+      x.beginPath();
+      x.arc(600, 435, 56, 0, Math.PI * 2);
+      x.fill();
+    }
+
+    x.font = '700 34px Inter, Arial, sans-serif';
+    x.textAlign = 'center';
+    x.fillText(label, 600, 710);
+    return c;
+  }
+
+  function getSourceDimensions(source) {
+    return {
+      width: source.naturalWidth || source.videoWidth || source.width,
+      height: source.naturalHeight || source.videoHeight || source.height
+    };
+  }
+
+  function createThumbnail(source) {
+    const c = document.createElement('canvas');
+    c.width = 220;
+    c.height = 150;
+    const x = c.getContext('2d');
+    x.fillStyle = '#eee';
+    x.fillRect(0, 0, c.width, c.height);
+    const d = getSourceDimensions(source);
+    const fit = fitContain(d.width, d.height, c.width, c.height, 0);
+    x.drawImage(source, fit.x, fit.y, fit.w, fit.h);
+    return c.toDataURL('image/jpeg', 0.82);
+  }
+
+  function createDataSet(imageEntry, imageIndex) {
+    const cols = state.cols;
+    const rows = state.rows;
+    const total = cols * rows;
+    sampleCanvas.width = cols;
+    sampleCanvas.height = rows;
+    sampleCtx.clearRect(0, 0, cols, rows);
+    sampleCtx.fillStyle = '#ffffff';
+    sampleCtx.fillRect(0, 0, cols, rows);
+    sampleCtx.imageSmoothingEnabled = true;
+    sampleCtx.imageSmoothingQuality = 'high';
+
+    const dims = getSourceDimensions(imageEntry.source);
+    const fit = fitContain(dims.width, dims.height, cols, rows, 0.065);
+    sampleCtx.drawImage(imageEntry.source, fit.x, fit.y, fit.w, fit.h);
+
+    const pixels = sampleCtx.getImageData(0, 0, cols, rows).data;
+    const contrast = Number(ui.contrast.value);
+    const invert = ui.invert.checked;
+    const mono = ui.colorMode.value === 'mono';
+    const inkColor = hexToRgb(ui.inkColor.value);
+    const active = [];
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const idx = (y * cols + x) * 4;
+        const r = pixels[idx] / 255;
+        const g = pixels[idx + 1] / 255;
+        const b = pixels[idx + 2] / 255;
+        const a = pixels[idx + 3] / 255;
+        const luma = r * 0.2126 + g * 0.7152 + b * 0.0722;
+        let ink = invert ? luma : 1 - luma;
+        ink = clamp((ink - 0.5) * contrast + 0.5, 0, 1) * a;
+        const threshold = (bayer8[(y & 7) * 8 + (x & 7)] + 0.5) / 64;
+
+        if (ink > threshold) {
+          const jitterX = (hash(x * 9283 + y * 3911 + imageIndex * 71) - 0.5) * 0.36;
+          const jitterY = (hash(x * 6173 + y * 2381 + imageIndex * 131) - 0.5) * 0.36;
+          const px = ((x + 0.5 + jitterX) / cols) * 2 - 1;
+          const py = 1 - ((y + 0.5 + jitterY) / rows) * 2;
+          const color = mono ? inkColor : [r, g, b];
+          active.push({
+            x: px,
+            y: py,
+            color,
+            alpha: clamp(0.58 + ink * 0.62, 0, 1),
+            order: morton(x, y)
+          });
+        }
+      }
+    }
+
+    active.sort((a, b) => a.order - b.order);
+
+    const positions = new Float32Array(total * 2);
+    const colors = new Float32Array(total * 3);
+    const alpha = new Float32Array(total);
+    const visibleCount = active.length;
+
+    for (let i = 0; i < total; i++) {
+      const p2 = i * 2;
+      const p3 = i * 3;
+      if (i < visibleCount) {
+        const p = active[i];
+        positions[p2] = p.x;
+        positions[p2 + 1] = p.y;
+        colors[p3] = p.color[0];
+        colors[p3 + 1] = p.color[1];
+        colors[p3 + 2] = p.color[2];
+        alpha[i] = p.alpha;
+      } else {
+        const angle = hash(i * 19.13 + imageIndex * 109.7) * Math.PI * 2;
+        const radius = 1.12 + hash(i * 7.71 + imageIndex * 53.2) * 0.28;
+        positions[p2] = Math.cos(angle) * radius;
+        positions[p2 + 1] = Math.sin(angle) * radius;
+        colors[p3] = inkColor[0];
+        colors[p3 + 1] = inkColor[1];
+        colors[p3 + 2] = inkColor[2];
+        alpha[i] = 0;
+      }
+    }
+
+    return { positions, colors, alpha, visibleCount };
+  }
+
+  function uploadArray(buffer, array) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, array, gl.DYNAMIC_DRAW);
+  }
+
+  function setPair(i0, i1) {
+    if (!state.dataSets.length) return;
+    i0 = clamp(i0, 0, state.dataSets.length - 1);
+    i1 = clamp(i1, 0, state.dataSets.length - 1);
+    const key = `${i0}:${i1}`;
+    if (key === state.activePair) return;
+    state.activePair = key;
+
+    const a = state.dataSets[i0];
+    const b = state.dataSets[i1];
+    uploadArray(gpuBuffers.position0, a.positions);
+    uploadArray(gpuBuffers.position1, b.positions);
+    uploadArray(gpuBuffers.color0, a.colors);
+    uploadArray(gpuBuffers.color1, b.colors);
+    uploadArray(gpuBuffers.alpha0, a.alpha);
+    uploadArray(gpuBuffers.alpha1, b.alpha);
+  }
+
+  function updateThumbs() {
+    ui.thumbs.innerHTML = '';
+    state.images.forEach((entry, index) => {
+      const button = document.createElement('button');
+      button.className = 'thumb';
+      button.type = 'button';
+      button.title = entry.name;
+      const img = document.createElement('img');
+      img.src = entry.thumb;
+      img.alt = entry.name;
+      button.appendChild(img);
+      button.addEventListener('click', () => {
+        state.target = index;
+      });
+      ui.thumbs.appendChild(button);
+    });
+  }
+
+  function updateActiveThumb() {
+    const nearest = Math.round(state.current);
+    [...ui.thumbs.children].forEach((el, i) => el.classList.toggle('active', i === nearest));
+  }
+
+  function rebuildNow() {
+    clearTimeout(state.rebuildTimer);
+    const aspect = Math.max(0.45, canvas.clientWidth / Math.max(1, canvas.clientHeight));
+    state.rows = Number(ui.density.value);
+    state.cols = Math.max(40, Math.round(state.rows * aspect));
+    state.particleCount = state.rows * state.cols;
+
+    ui.status.textContent = `Building ${state.images.length} fields…`;
+    state.dataSets = state.images.map((entry, index) => createDataSet(entry, index));
+    state.activePair = '-1:-1';
+    setPair(Math.floor(state.current), Math.min(state.images.length - 1, Math.floor(state.current) + 1));
+
+    const count = state.dataSets[Math.round(state.current)]?.visibleCount || 0;
+    ui.status.textContent = `${state.images.length} images · ${count.toLocaleString()} active points`;
+  }
+
+  function scheduleRebuild(delay = 120) {
+    clearTimeout(state.rebuildTimer);
+    ui.status.textContent = 'Updating field…';
+    state.rebuildTimer = setTimeout(rebuildNow, delay);
+  }
+
+  function resize() {
+    const dpr = Math.min(2.25, window.devicePixelRatio || 1);
+    const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+      gl.viewport(0, 0, width, height);
+      clearTimeout(state.resizeTimer);
+      state.resizeTimer = setTimeout(rebuildNow, 140);
+    }
+  }
+
+  function loadDemo() {
+    state.isDemo = true;
+    const demo = [
+      { source: makeDemoCanvas(0, 'OBSERVE'), name: 'Observe' },
+      { source: makeDemoCanvas(1, 'ASSEMBLE'), name: 'Assemble' },
+      { source: makeDemoCanvas(2, 'ASCEND'), name: 'Ascend' }
+    ];
+    state.images = demo.map(item => ({ ...item, thumb: createThumbnail(item.source) }));
+    state.current = 0;
+    state.target = 0;
+    updateThumbs();
+    rebuildNow();
+  }
+
+  async function fileToImage(file) {
+    try {
+      if ('createImageBitmap' in window) {
+        return await createImageBitmap(file);
+      }
+    } catch (err) {
+      console.warn('createImageBitmap failed, falling back', err);
+    }
+
+    return await new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Could not load ${file.name}`)); };
+      img.src = url;
+    });
+  }
+
+  async function addFiles(fileList) {
+    const files = [...fileList].filter(file => file.type.startsWith('image/'));
+    if (!files.length) return;
+    ui.status.textContent = `Loading ${files.length} image${files.length === 1 ? '' : 's'}…`;
+
+    const loaded = [];
+    for (const file of files) {
+      try {
+        const source = await fileToImage(file);
+        loaded.push({ source, name: file.name, thumb: createThumbnail(source) });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    if (!loaded.length) {
+      ui.status.textContent = 'No images could be loaded';
+      return;
+    }
+
+    if (state.isDemo) {
+      state.images = [];
+      state.isDemo = false;
+    }
+    state.images.push(...loaded);
+    state.current = clamp(state.current, 0, state.images.length - 1);
+    state.target = state.current;
+    updateThumbs();
+    rebuildNow();
+  }
+
+  function exportPNG() {
+    render(performance.now());
+    const link = document.createElement('a');
+    link.download = `dither-morph-${Date.now()}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  }
+
+  function bindRange(input, output, rebuild = false) {
+    const sync = () => {
+      output.value = input.value;
+      if (rebuild) scheduleRebuild();
+    };
+    input.addEventListener('input', sync);
+    sync();
+  }
+
+  bindRange(ui.density, document.getElementById('densityOut'), true);
+  bindRange(ui.pointSize, document.getElementById('pointSizeOut'));
+  bindRange(ui.radius, document.getElementById('radiusOut'));
+  bindRange(ui.pull, document.getElementById('pullOut'));
+  bindRange(ui.contrast, document.getElementById('contrastOut'), true);
+
+  [ui.invert, ui.colorMode, ui.inkColor].forEach(el => el.addEventListener('input', () => scheduleRebuild()));
+  ui.bgColor.addEventListener('input', () => document.documentElement.style.setProperty('--bg', ui.bgColor.value));
+  ui.fileInput.addEventListener('change', event => addFiles(event.target.files));
+  ui.exportBtn.addEventListener('click', exportPNG);
+  ui.demoBtn.addEventListener('click', loadDemo);
+
+  window.addEventListener('wheel', event => {
+    if (event.target.closest && event.target.closest('.panel')) return;
+    if (state.images.length < 2) return;
+    event.preventDefault();
+    state.target = clamp(state.target + event.deltaY * 0.0015, 0, state.images.length - 1);
+    clearTimeout(state.wheelSnapTimer);
+    state.wheelSnapTimer = setTimeout(() => {
+      state.target = Math.round(state.target);
+    }, 130);
+  }, { passive: false });
+
+  window.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'PageDown') {
+      state.target = clamp(Math.round(state.target) + 1, 0, state.images.length - 1);
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.key === 'PageUp') {
+      state.target = clamp(Math.round(state.target) - 1, 0, state.images.length - 1);
+    }
+  });
+
+  canvas.addEventListener('pointermove', event => {
+    const rect = canvas.getBoundingClientRect();
+    state.mouse.tx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    state.mouse.ty = 1 - ((event.clientY - rect.top) / rect.height) * 2;
+    state.mouse.targetActive = 1;
+  });
+
+  canvas.addEventListener('pointerenter', () => state.mouse.targetActive = 1);
+  canvas.addEventListener('pointerleave', () => state.mouse.targetActive = 0);
+
+  canvas.addEventListener('touchstart', event => {
+    state.touchY = event.touches[0]?.clientY ?? null;
+  }, { passive: true });
+
+  canvas.addEventListener('touchmove', event => {
+    const y = event.touches[0]?.clientY;
+    if (y == null || state.touchY == null) return;
+    const delta = state.touchY - y;
+    state.touchY = y;
+    state.target = clamp(state.target + delta * 0.004, 0, state.images.length - 1);
+  }, { passive: true });
+
+  canvas.addEventListener('touchend', () => {
+    state.touchY = null;
+    state.target = Math.round(state.target);
+  }, { passive: true });
+
+  let dragDepth = 0;
+  window.addEventListener('dragenter', event => {
+    event.preventDefault();
+    dragDepth++;
+    document.body.classList.add('dragging');
+  });
+  window.addEventListener('dragover', event => event.preventDefault());
+  window.addEventListener('dragleave', event => {
+    event.preventDefault();
+    dragDepth--;
+    if (dragDepth <= 0) {
+      dragDepth = 0;
+      document.body.classList.remove('dragging');
+    }
+  });
+  window.addEventListener('drop', event => {
+    event.preventDefault();
+    dragDepth = 0;
+    document.body.classList.remove('dragging');
+    addFiles(event.dataTransfer.files);
+  });
+
+  window.addEventListener('resize', resize);
+
+  function render(now) {
+    resize();
+    if (!state.dataSets.length) return;
+
+    state.current = lerp(state.current, state.target, 0.09);
+    if (Math.abs(state.current - state.target) < 0.0001) state.current = state.target;
+
+    state.mouse.x = lerp(state.mouse.x, state.mouse.tx, 0.16);
+    state.mouse.y = lerp(state.mouse.y, state.mouse.ty, 0.16);
+    state.mouse.active = lerp(state.mouse.active, state.mouse.targetActive, 0.12);
+
+    const last = state.dataSets.length - 1;
+    const clamped = clamp(state.current, 0, last);
+    const i0 = Math.floor(clamped);
+    const i1 = Math.min(last, i0 + 1);
+    const morph = clamped - i0;
+    setPair(i0, i1);
+
+    const bg = hexToRgb(ui.bgColor.value);
+    gl.clearColor(bg[0], bg[1], bg[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.useProgram(program);
+    gl.bindVertexArray(vao);
+    gl.uniform1f(uniforms.uMorph, morph);
+    gl.uniform2f(uniforms.uMouse, state.mouse.x, state.mouse.y);
+    gl.uniform1f(uniforms.uMouseActive, state.mouse.active);
+    gl.uniform1f(uniforms.uRadius, Number(ui.radius.value));
+    gl.uniform1f(uniforms.uPull, Number(ui.pull.value));
+    gl.uniform1f(uniforms.uAspect, canvas.clientWidth / Math.max(1, canvas.clientHeight));
+    gl.uniform1f(uniforms.uPointSize, Number(ui.pointSize.value));
+    gl.uniform1f(uniforms.uDpr, Math.min(2.25, window.devicePixelRatio || 1));
+    gl.uniform1f(uniforms.uTime, (now - state.startTime) / 1000);
+    gl.uniform1i(uniforms.uShape, ui.shape.value === 'circle' ? 1 : 0);
+    gl.drawArrays(gl.POINTS, 0, state.particleCount);
+
+    const currentData = state.dataSets[Math.round(clamped)];
+    ui.status.textContent = `${Math.round(clamped) + 1}/${state.images.length} · ${(currentData?.visibleCount || 0).toLocaleString()} active points`;
+    updateActiveThumb();
+  }
+
+  function loop(now) {
+    render(now);
+    requestAnimationFrame(loop);
+  }
+
+  document.documentElement.style.setProperty('--bg', ui.bgColor.value);
+  loadDemo();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
